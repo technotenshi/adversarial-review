@@ -13,7 +13,9 @@ git config core.hooksPath .githooks
 echo "core.hooksPath set to .githooks"
 
 if git remote get-url upstream >/dev/null 2>&1; then
-    git remote set-url --push upstream no_push
+    # Replace every configured push URL, not just the first one.
+    git config --unset-all remote.upstream.pushurl || true
+    git config --add remote.upstream.pushurl no_push
     echo "upstream remote: pushes disabled"
 fi
 
