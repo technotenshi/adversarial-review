@@ -6,29 +6,24 @@ Adversarial Review is a bash tool (no build step) where Claude and GPT Codex ind
 
 ## Branch rules
 
-No commits and no pushes to `main` or `master`, by anyone. Every change goes on a branch and lands through a pull request (decision: `docs/adr/0001-no-direct-changes-to-main.md`).
+`main` and `master` take no direct commits or pushes, by anyone; every change lands through a pull request the owner merges. Reasons and enforcement: `docs/adr/0001-no-direct-changes-to-main.md`.
 
-- Run `./scripts/install-hooks.sh` once per clone. It enables the tracked hooks in `.githooks/` (pre-commit, pre-merge-commit, pre-push) and disables pushes to the `upstream` remote.
-- Hooks refuse commits and merge commits while on main or master, and refuse any push that updates or deletes them, including `git push origin feature:main`. pre-commit also runs gitleaks on staged changes; pre-push runs `scripts/check.sh`.
-- A GitHub ruleset enforces the same rule on the server: pull request required, conversations resolved, linear history, no force push, no deletion, no bypass. CI (`check` job) must pass.
-- Agents never use `--no-verify`, edit or disable the hooks, or change the ruleset or other repo settings unless the owner asks. The owner merges pull requests; agents do not.
-- Keeping local main current is allowed only as `git pull --ff-only`.
-- Check `git branch --show-current` before committing; if it prints main, create a branch first.
-- Report security issues through `SECURITY.md`, not a public Issue.
+- Run `./scripts/install-hooks.sh` once per clone (enables `.githooks/`, disables pushes to `upstream`).
+- Never use `--no-verify`, edit or bypass the hooks, or change the ruleset or repo settings unless the owner asks.
+- Local main moves only by `git pull --ff-only`.
 
 ## Commands
 
 ```bash
 ./scripts/install-hooks.sh                            # Once per clone: enable hooks, disable upstream pushes
-./scripts/check.sh                                    # bash -n plus stub tests (same as pre-push and CI)
+./scripts/check.sh                                    # bash -n and shellcheck -S warning on every script, then stub tests (same as pre-push and CI); SC2155 is disabled in .shellcheckrc
 ./adversarial_review.sh ../my-project                 # Real run (spends API calls, up to 7 per iteration)
 ./adversarial_review.sh -m 5 -v -t 15 ../my-project   # 5 iters, verbose, 15m per-agent timeout
 ./adversarial_review.sh --dry-run ../my-project       # No agent calls
 ./adversarial_review.sh --status | --circuit-status   # Inspect state
 ./adversarial_review.sh --reset | --reset-circuit     # Clear state
 ./tests/stub_agents.sh                                # Offline tests, stubbed claude/codex; needs bash + jq
-bash -n adversarial_review.sh lib/*.sh tests/*.sh     # Syntax check
-shellcheck -S warning adversarial_review.sh lib/*.sh tests/*.sh   # Lint; existing SC2155 warnings in the main script and lib/
+shellcheck -S warning adversarial_review.sh lib/*.sh tests/*.sh scripts/*.sh .githooks/*   # Lint one-off; SC2155 is disabled in .shellcheckrc
 ```
 
 Dependencies: `claude` (`npm install -g @anthropic-ai/claude-code`), `codex` (`npm install -g @openai/codex`), `jq`, and `gtimeout` from coreutils on macOS (`timeout` on Linux). The script's install hints say `brew`; use your own package manager. Without a timeout command it warns and runs agents unbounded.

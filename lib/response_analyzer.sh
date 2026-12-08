@@ -129,7 +129,7 @@ compare_responses() {
 
 # Analyze cross-review to detect if agents convinced each other
 analyze_cross_review() {
-    local original_review=$1
+    # $1 (the original review) is not used
     local cross_review=$2
 
     local cross_analysis=$(analyze_response "$cross_review" "cross_reviewer")
