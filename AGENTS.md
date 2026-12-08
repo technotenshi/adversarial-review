@@ -10,7 +10,7 @@ No commits and no pushes to `main` or `master`, by anyone. Every change goes on 
 
 - Run `./scripts/install-hooks.sh` once per clone. It enables the tracked hooks in `.githooks/` (pre-commit, pre-merge-commit, pre-push) and disables pushes to the `upstream` remote.
 - Hooks refuse commits and merge commits while on main or master, and refuse any push that updates or deletes them, including `git push origin feature:main`. pre-commit also runs gitleaks on staged changes; pre-push runs `scripts/check.sh`.
-- A GitHub ruleset enforces the same rule on the server: pull request required, conversations resolved, signed commits, linear history, no force push, no deletion, no bypass. CI (`check` job) must pass.
+- A GitHub ruleset enforces the same rule on the server: pull request required, conversations resolved, linear history, no force push, no deletion, no bypass. CI (`check` job) must pass.
 - Agents never use `--no-verify`, edit or disable the hooks, or change the ruleset or other repo settings unless the owner asks. The owner merges pull requests; agents do not.
 - Keeping local main current is allowed only as `git pull --ff-only`.
 - Check `git branch --show-current` before committing; if it prints main, create a branch first.

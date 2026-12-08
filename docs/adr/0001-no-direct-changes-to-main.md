@@ -11,7 +11,7 @@ The repository is public. Coding agents work in it with broad permissions, and o
 Nothing is committed or pushed to `main` or `master` directly, by anyone. All changes land through a pull request.
 
 - Local guardrail: tracked git hooks in `.githooks/` (pre-commit, pre-merge-commit, pre-push), enabled per clone by `scripts/install-hooks.sh`. They stop honest mistakes and agents that follow the rules.
-- Server side enforcement: a GitHub ruleset on the default branch requires a pull request and resolved conversations, signed commits and linear history, and blocks force pushes and deletion. It has no bypass actors. The `check` job of `.github/workflows/ci.yml` is added as a required status check once it has run.
+- Server side enforcement: a GitHub ruleset on the default branch requires a pull request, resolved conversations and linear history, and blocks force pushes and deletion. It has no bypass actors. The `check` job of `.github/workflows/ci.yml` is added as a required status check once it has run.
 - Agents never use `--no-verify`, edit the hooks, or change the ruleset unless the owner asks.
 
 ## Considered options
@@ -26,3 +26,4 @@ Nothing is committed or pushed to `main` or `master` directly, by anyone. All ch
 - Every change, including documentation, needs a branch and a pull request.
 - The hooks protect only clones where the installer has run; the ruleset covers the rest.
 - Without a required review, the pull request step is a checkpoint for the owner, not a second reviewer.
+- Signed commits are not required. GitHub blocks a squash merge when the pull request branch holds unsigned commits, and commit signing is not set up on the owner's machine. Requiring signatures can be added later with SSH signing.
