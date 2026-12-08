@@ -2,77 +2,40 @@
 
 This file provides guidance to coding agents (Claude Code, Codex, and others) when working with this repository. It is the canonical instructions file; CLAUDE.md only references it.
 
-## Quick Start (Handoff Summary)
+Adversarial Review is a bash tool (no build step) where Claude and GPT Codex independently review a target project, cross-review each other's findings, debate via meta-review, then Claude synthesizes and implements fixes. Based on [asimov-ralph](https://github.com/frankbria/ralph-claude-code). Status: prototype; a real Claude + Codex end-to-end run has not been verified.
 
-**What this is:** Multi-agent adversarial code review tool. Claude + GPT Codex review code independently, cross-review each other's findings, debate via meta-review, then Claude synthesizes and implements fixes.
+## Commands
 
-**To run:**
 ```bash
-cd /Users/alec/kernel/adversarial-review
-./adversarial_review.sh ../some-project      # Real run
-./adversarial_review.sh --dry-run ../project # Test without API calls
-./adversarial_review.sh --status             # Check state
-./adversarial_review.sh --reset              # Reset all state
+./adversarial_review.sh ../my-project                 # Real run (spends API calls, ~6 per iteration)
+./adversarial_review.sh -m 5 -v -t 15 ../my-project   # 5 iters, verbose, 15m per-agent timeout
+./adversarial_review.sh --dry-run ../my-project       # No agent calls
+./adversarial_review.sh --status | --circuit-status   # Inspect state
+./adversarial_review.sh --reset | --reset-circuit     # Clear state
+./tests/stub_agents.sh                                # Offline tests, stubbed claude/codex; needs bash + jq
+bash -n adversarial_review.sh lib/*.sh tests/*.sh     # Syntax check
+shellcheck -S warning adversarial_review.sh lib/*.sh tests/*.sh   # Lint; existing SC2155 warnings in the main script and lib/
 ```
 
-**Dependencies:**
-```bash
-npm install -g @openai/codex  # If not installed
-brew install coreutils        # For timeout on macOS (gtimeout)
-```
-
-**Current status:** Prototype complete, dry-run tested. Ready for real testing.
-
-**Next steps:**
-1. Test with actual Claude + Codex API calls
-2. Add bats tests following ralph's pattern
-3. Tune prompts based on real review results
-4. Add cost tracking
-
----
-
-## Repository Overview
-
-Adversarial Review is a multi-agent code review tool that uses Claude and GPT Codex in an adversarial debate loop. Two AI agents independently review code, critique each other's findings, and reach consensus through structured debate.
-
-Based on patterns from [asimov-ralph](https://github.com/frankbria/ralph-claude-code).
+Dependencies: `claude` (`npm install -g @anthropic-ai/claude-code`), `codex` (`npm install -g @openai/codex`), `jq`, and `gtimeout` from coreutils on macOS (`timeout` on Linux). The script's install hints say `brew`; use your own package manager. Without a timeout command it warns and runs agents unbounded.
 
 ## Architecture
 
-### Main Script: `adversarial_review.sh`
+`adversarial_review.sh` (~860 lines) loops up to `-m` iterations (default 3):
 
-The main entry point (~820 lines). Orchestrates the 4-phase review loop:
-
-1. **Phase 1: Independent Reviews** - Claude and Codex review code in parallel
+1. **Phase 1: Independent Reviews** - Claude and Codex review code in parallel (both clean = stop)
 2. **Phase 2: Cross-Review** - Each reviews the other's findings
 3. **Phase 3: Meta-Review** - Each responds to feedback on their review
-4. **Phase 4: Synthesis** - Claude synthesizes findings and implements fixes
+4. **Phase 4: Synthesis** - Claude synthesizes findings and edits the target (`--dangerously-skip-permissions`)
 
-### Library Components (`lib/`)
+End statuses in `tracking.json`: `clean` (both reviewers found nothing), `fixed` (synthesis finished, not re-reviewed), `agent_failed` (agent failure or timeout via `wait_for_agents`; phases 1 and 4 return 2, phases 2 and 3 return 1), `circuit_open`, `max_iterations`. Consensus means both meta-reviews say `YES`. Terms are defined in `GLOSSARY.md`; use **Finding** for a reviewer's report and **Issue** only for tracker issues.
 
-- **circuit_breaker.sh** - Prevents runaway loops by detecting:
-  - No progress after N iterations (default: 3)
-  - Persistent disagreement (default: 5 iterations)
-  - Same issues found repeatedly (default: 3 times)
+- `lib/circuit_breaker.sh` - opens on no progress (3 iterations), persistent disagreement (5), same issues repeated (3); override with `CB_NO_PROGRESS_THRESHOLD`, `CB_DISAGREEMENT_THRESHOLD`, `CB_SAME_ISSUES_THRESHOLD`.
+- `lib/response_analyzer.sh` - keyword/hash analysis of outputs; its functions are not currently called by the main script.
+- `lib/date_utils.sh` - ISO timestamps, epoch seconds, durations.
+- `prompts/` - one template per phase: `initial_review.md`, `cross_review.md`, `meta_review.md`, `synthesis.md`.
 
-- **response_analyzer.sh** - Parses agent outputs:
-  - Detects NO_ISSUES responses
-  - Extracts structured status blocks
-  - Compares agent agreement levels
-
-- **date_utils.sh** - Cross-platform date utilities:
-  - ISO timestamp generation
-  - Epoch time calculations
-
-### Prompt Templates (`prompts/`)
-
-Each phase has a dedicated prompt template:
-- `initial_review.md` - Code review criteria and output format
-- `cross_review.md` - How to analyze another agent's findings
-- `meta_review.md` - How to respond to feedback
-- `synthesis.md` - How to synthesize and implement fixes
-
-All prompts include structured status blocks that get parsed:
+Prompts end with a status block that `parse_status_block` turns into JSON (`YES`/`FULL` become true, `NO`/`LOW` false):
 ```
 ---REVIEW_STATUS---
 ISSUES_FOUND: 3
@@ -80,86 +43,58 @@ EXIT_SIGNAL: false
 SUMMARY: Found critical issues
 ---END_REVIEW_STATUS---
 ```
+Block names: `REVIEW_STATUS`, `CROSS_REVIEW_STATUS`, `META_REVIEW_STATUS`, `SYNTHESIS_STATUS`. Renaming a field in a prompt means checking the parser and tests.
 
-## Key Commands
+## State and artifacts
 
-```bash
-# Run review on a project
-./adversarial_review.sh ../my-project
+State lives in the tool's own directory (not the target), is gitignored, and is shared across targets; run `--reset` between targets.
 
-# With options
-./adversarial_review.sh -m 5 -v -t 15 ../my-project  # 5 iters, verbose, 15m timeout
+- `tracking.json` (iteration, status, history), `.circuit_breaker.json`, `.circuit_breaker_history.json`, `.response_analysis.json`
+- `artifacts/iter{N}_{phase}_{agent}_{type}.md`, e.g. `iter1_1_claude_review.md`, `iter1_2_codex_on_claude.md`, `iter1_3_claude_meta.md`, `iter1_4_synthesis.md`
+- `artifacts/*.codex.log` - Codex stderr, kept out of the review artifact
 
-# Dry run (no API calls)
-./adversarial_review.sh --dry-run ../my-project
+## Conventions
 
-# Status and management
-./adversarial_review.sh --status
-./adversarial_review.sh --reset
-./adversarial_review.sh --circuit-status
-./adversarial_review.sh --reset-circuit
-```
+- Scripts use `set -euo pipefail`, 4-space indent, `local` variables, `log_info`/`log_error` style helpers, and `export -f` for functions in `lib/`.
+- Codex runs as `codex exec --sandbox read-only --skip-git-repo-check -` with the prompt on stdin (checked against codex 0.174.0; re-check after upgrades). Only Phase 4 Claude may edit the target.
+- Build JSON with `jq --arg`, never string concatenation (quotes in agent output broke it).
+- Commits: short imperative subject (`Fix ...`, `Add ...`); changes go on a branch and PR.
 
-## State Files
+## Pitfalls
 
-- `tracking.json` - Main state tracking (iteration, status, history)
-- `.circuit_breaker.json` - Circuit breaker state
-- `.circuit_breaker_history.json` - State transition history
-- `artifacts/` - All agent outputs per iteration
+- `((iteration++))` returns 1 from 0 and trips `set -e`; use `((iteration++)) || true`.
+- macOS: no `head -z`, no `timeout`, and system bash is 3.2 (no associative arrays or `mapfile`).
+- Background agents (`&`) must not block on stdin.
+- `-p FILE` copies the file over the tracked `prompts/initial_review.md`; check `git status` afterwards.
+- Phase 1 only collects `.py`, `.ts/.tsx/.js/.jsx` and `.sh` files, and `initial_review.md` has Python/PyTorch-specific checks.
+- Phase 4 edits the target with permissions skipped: only run it on a project under version control.
 
-## Artifacts Naming Convention
+## Extending
 
-```
-iter{N}_{phase}_{agent}_{type}.md
-
-Examples:
-- iter1_1_claude_review.md      # Phase 1, Claude's initial review
-- iter1_1_codex_review.md       # Phase 1, Codex's initial review
-- iter1_2_claude_on_codex.md    # Phase 2, Claude reviewing Codex
-- iter1_2_codex_on_claude.md    # Phase 2, Codex reviewing Claude
-- iter1_3_claude_meta.md        # Phase 3, Claude's meta-review
-- iter1_3_codex_meta.md         # Phase 3, Codex's meta-review
-- iter1_4_synthesis.md          # Phase 4, Claude's synthesis
-```
-
-## Dependencies
-
-- **claude CLI**: `npm install -g @anthropic-ai/claude-code`
-- **codex CLI**: `npm install -g @openai/codex`
-- **jq**: JSON processing (`brew install jq`)
-- **coreutils** (macOS): For timeout command (`brew install coreutils`)
+- **New agent (e.g. Gemini):** add `run_gemini()` like `run_claude()`/`run_codex()`, run it in parallel in each phase via `wait_for_agents`, make cross-review 3-way, and have synthesis weigh all three.
+- **Review criteria:** edit `prompts/initial_review.md` (checks, severities, output format).
+- **Tests:** add a scenario to `tests/stub_agents.sh`; it copies the tool to a temp dir per scenario, so state never leaks.
 
 ## Known Issues / TODOs
 
-1. **macOS compatibility**: Uses `gtimeout` from coreutils instead of `timeout`
-2. **Limited tests**: `./tests/stub_agents.sh` runs offline with stubbed claude/codex (loop, failure halting, parser). No real-CLI or bats tests yet
-3. **Codex CLI flags**: Uses `codex exec --sandbox read-only --skip-git-repo-check -` (prompt on stdin), checked against codex 0.174.0; re-check after Codex CLI upgrades
-4. **Cost tracking**: Not implemented - each iteration is ~6 API calls
+1. No real-CLI test and no bats tests; `./tests/stub_agents.sh` is stub-only
+2. No cost tracking
+3. Same-issue detection hashes raw review text, which differs on every LLM run, so it rarely fires; `response_analyzer.sh` has an unused normalized hash
+4. `LOGS_DIR` is created but nothing writes to it
 
-## Development Notes
+## Agent skills
 
-### Bash Gotchas Fixed
+### Issue tracker
 
-1. **Arithmetic increment with set -e**: `((iteration++))` returns 1 when incrementing from 0, which triggers `set -e`. Fixed with `((iteration++)) || true`.
+GitHub Issues on the fork technotenshi/adversarial-review via `gh` (never the upstream alecnielsen/adversarial-review). See `docs/agents/issue-tracker.md`.
 
-2. **macOS head -z**: GNU `head -z` for null-delimited input doesn't exist on macOS. Replaced with line-based reading with counters.
+### Triage labels
 
-3. **Background job stdin**: When running agents in parallel with `&`, ensure stdin handling doesn't block.
+Default five-role vocabulary (needs-triage, needs-info, ready-for-agent, ready-for-human, wontfix). See `docs/agents/triage-labels.md`.
 
-### Adding New Agents
+### Domain docs
 
-To add a third agent (e.g., Gemini):
-1. Add `run_gemini()` function following `run_claude()`/`run_codex()` pattern
-2. Update phases to run third agent in parallel
-3. Update cross-review to have 3-way comparisons
-4. Update synthesis to consider all three perspectives
-
-### Customizing Review Criteria
-
-Edit `prompts/initial_review.md` to change what gets reviewed:
-- Add domain-specific checks
-- Adjust severity classifications
-- Modify output format
+Single-context: one `GLOSSARY.md` + `docs/adr/` at the repo root. See `docs/agents/domain.md`.
 
 ## Related Projects
 
