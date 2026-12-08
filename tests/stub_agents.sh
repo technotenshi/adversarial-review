@@ -34,6 +34,12 @@ echo "$name $*" >> "$STUB_LOG"
 echo "stub diagnostics" >&2
 [[ "$name" == codex  && "${STUB_CODEX_FAIL:-0}"  == 1 ]] && exit 1
 [[ "$name" == claude && "${STUB_CLAUDE_FAIL:-0}" == 1 ]] && exit 1
+phase=1
+[[ "$in" == *"Phase 2: Cross-Review"* ]] && phase=2
+[[ "$in" == *"Phase 3: Meta-Review"* ]] && phase=3
+[[ "$in" == *"Phase 4: Synthesis"* ]] && phase=4
+# STUB_NOBLOCK=<agent>:<phase>: exit 0 but reply with plain text, no status block
+if [[ "${STUB_NOBLOCK:-}" == "$name:$phase" ]]; then echo "Sorry, I could not complete that."; exit 0; fi
 if [[ "$in" == *"Phase 4: Synthesis"* ]]; then
     [[ "${STUB_PHASE4_FAIL:-0}" == 1 ]] && exit 1
     printf -- '---SYNTHESIS_STATUS---\nFILES_MODIFIED: 1\nEXIT_SIGNAL: true\nSUMMARY: done\n---END_SYNTHESIS_STATUS---\n'
@@ -104,6 +110,15 @@ check "codex fails: phase 2 never starts"    test ! -f artifacts/iter1_2_claude_
 
 run_scenario claudefail STUB_CLAUDE_FAIL=1
 check "claude fails: exit 1, agent_failed"   bash -c '[[ "$RC" -eq 1 && "$STATUS" == agent_failed ]]'
+
+run_scenario noblock1 STUB_NOBLOCK=codex:1
+check "no status block, phase 1: halts"        bash -c '[[ "$RC" -eq 1 && "$STATUS" == agent_failed && ! -f artifacts/iter1_2_claude_on_codex.md ]]'
+run_scenario noblock2 STUB_NOBLOCK=claude:2
+check "no status block, phase 2: halts"        bash -c '[[ "$RC" -eq 1 && "$STATUS" == agent_failed && ! -f artifacts/iter1_3_claude_meta.md ]]'
+run_scenario noblock3 STUB_NOBLOCK=codex:3
+check "no status block, phase 3: halts"        bash -c '[[ "$RC" -eq 1 && "$STATUS" == agent_failed && ! -f artifacts/iter1_4_synthesis.md ]]'
+run_scenario noblock4 STUB_NOBLOCK=claude:4
+check "no status block, phase 4: halts"        bash -c '[[ "$RC" -eq 1 && "$STATUS" == agent_failed ]]'
 
 run_scenario phase4fail STUB_PHASE4_FAIL=1
 check "phase 4 fails: exit 1, agent_failed"  bash -c '[[ "$RC" -eq 1 && "$STATUS" == agent_failed ]]'

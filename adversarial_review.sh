@@ -207,6 +207,19 @@ parse_status_block() {
     echo "$json"
 }
 
+# Parse an agent's status block or fail. wait_for_agents only sees exit codes,
+# so an agent that exits 0 with plain text instead of the required block must
+# be treated as failed, not passed into later phases.
+require_status_block() {
+    local agent="$1" file="$2" block="$3"
+    local status
+    if ! status=$(parse_status_block "$file" "$block"); then
+        log_error "$agent returned no valid $block block ($file)"
+        return 1
+    fi
+    echo "$status"
+}
+
 # Collect source code from target directory
 collect_source_code() {
     local target_dir="$1"
@@ -383,8 +396,9 @@ $source_code
     wait_for_agents $claude_pid $codex_pid || return 2
 
     # Parse results
-    local claude_status=$(parse_status_block "$claude_out" "REVIEW_STATUS")
-    local codex_status=$(parse_status_block "$codex_out" "REVIEW_STATUS")
+    local claude_status codex_status
+    claude_status=$(require_status_block "Claude" "$claude_out" "REVIEW_STATUS") || return 2
+    codex_status=$(require_status_block "Codex" "$codex_out" "REVIEW_STATUS") || return 2
 
     local claude_exit=$(echo "$claude_status" | jq -r '.exit_signal // false')
     local codex_exit=$(echo "$codex_status" | jq -r '.exit_signal // false')
@@ -449,8 +463,9 @@ $(cat "$claude_review")
 
     wait_for_agents $claude_pid $codex_pid || return 1
 
-    local claude_status=$(parse_status_block "$claude_out" "CROSS_REVIEW_STATUS")
-    local codex_status=$(parse_status_block "$codex_out" "CROSS_REVIEW_STATUS")
+    local claude_status codex_status
+    claude_status=$(require_status_block "Claude" "$claude_out" "CROSS_REVIEW_STATUS") || return 1
+    codex_status=$(require_status_block "Codex" "$codex_out" "CROSS_REVIEW_STATUS") || return 1
 
     add_to_history "$iteration" "phase_2" "claude" "$claude_status"
     add_to_history "$iteration" "phase_2" "codex" "$codex_status"
@@ -500,8 +515,9 @@ $(cat "$claude_on_codex")
 
     wait_for_agents $claude_pid $codex_pid || return 1
 
-    local claude_status=$(parse_status_block "$claude_out" "META_REVIEW_STATUS")
-    local codex_status=$(parse_status_block "$codex_out" "META_REVIEW_STATUS")
+    local claude_status codex_status
+    claude_status=$(require_status_block "Claude" "$claude_out" "META_REVIEW_STATUS") || return 1
+    codex_status=$(require_status_block "Codex" "$codex_out" "META_REVIEW_STATUS") || return 1
 
     add_to_history "$iteration" "phase_3" "claude" "$claude_status"
     add_to_history "$iteration" "phase_3" "codex" "$codex_status"
@@ -558,7 +574,8 @@ Working directory: $target_dir
 
     run_claude "$context" "$output_file" "$target_dir" "true" || return 2
 
-    local status=$(parse_status_block "$output_file" "SYNTHESIS_STATUS")
+    local status
+    status=$(require_status_block "Claude" "$output_file" "SYNTHESIS_STATUS") || return 2
     local exit_signal=$(echo "$status" | jq -r '.exit_signal // false')
     local files_modified=$(echo "$status" | jq -r '.files_modified // 0')
 

@@ -28,7 +28,7 @@ Dependencies: `claude` (`npm install -g @anthropic-ai/claude-code`), `codex` (`n
 3. **Phase 3: Meta-Review** - Each responds to feedback on their review
 4. **Phase 4: Synthesis** - Claude synthesizes findings and edits the target (`--dangerously-skip-permissions`)
 
-End statuses in `tracking.json`: `clean` (both reviewers found nothing), `fixed` (synthesis finished, not re-reviewed), `agent_failed` (agent failure or timeout via `wait_for_agents`; phases 1 and 4 return 2, phases 2 and 3 return 1), `circuit_open`, `max_iterations`. Consensus means both meta-reviews say `YES`. Terms are defined in `GLOSSARY.md`; use **Finding** for a reviewer's report and **Issue** only for tracker issues.
+End statuses in `tracking.json`: `clean` (both reviewers found nothing), `fixed` (synthesis finished, not re-reviewed), `agent_failed` (agent failure, timeout, or exit 0 with no valid status block, via `wait_for_agents` and `require_status_block`; phases 1 and 4 return 2, phases 2 and 3 return 1), `circuit_open`, `max_iterations`. Consensus means both meta-reviews say `YES`. Terms are defined in `GLOSSARY.md`; use **Finding** for a reviewer's report and **Issue** only for tracker issues.
 
 - `lib/circuit_breaker.sh` - opens on no progress (3 iterations), persistent disagreement (5), same issues repeated (3); override with `CB_NO_PROGRESS_THRESHOLD`, `CB_DISAGREEMENT_THRESHOLD`, `CB_SAME_ISSUES_THRESHOLD`.
 - `lib/response_analyzer.sh` - keyword/hash analysis of outputs; its functions are not currently called by the main script.

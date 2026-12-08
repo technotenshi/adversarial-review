@@ -180,7 +180,7 @@ SUMMARY: Found critical type mixing bug
 The loop exits when:
 1. **Both agents report NO_ISSUES** in Phase 1 (status `clean`)
 2. **Synthesis completes** with EXIT_SIGNAL: true (status `fixed`; the fixes are not re-reviewed)
-3. **An agent fails or times out** (status `agent_failed`)
+3. **An agent fails, times out, or returns no valid status block** (status `agent_failed`)
 4. **Max iterations reached** (status `max_iterations`)
 5. **Circuit breaker opens** (status `circuit_open`; stagnation detected)
 
