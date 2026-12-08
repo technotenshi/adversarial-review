@@ -187,30 +187,22 @@ parse_status_block() {
         return 1
     fi
 
-    # Parse key: value pairs into JSON
-    local json="{"
-    local first=true
+    # Parse key: value pairs into JSON (jq does the quoting/escaping)
+    local json="{}"
+    local key value
     while IFS=: read -r key value; do
-        [[ -z "$key" ]] && continue
         key=$(echo "$key" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')
+        [[ "$key" =~ ^[a-z_][a-z0-9_]*$ ]] || continue
         value=$(echo "$value" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
 
-        [[ "$first" == "true" ]] && first=false || json+=","
-
-        # Determine type
-        if [[ "$value" =~ ^[0-9]+$ ]]; then
-            json+="\"$key\": $value"
-        elif [[ "$value" == "true" || "$value" == "false" ]]; then
-            json+="\"$key\": $value"
-        elif [[ "$value" == "YES" || "$value" == "FULL" ]]; then
-            json+="\"$key\": true"
-        elif [[ "$value" == "NO" || "$value" == "LOW" ]]; then
-            json+="\"$key\": false"
-        else
-            json+="\"$key\": \"$value\""
-        fi
+        json=$(jq -c --arg k "$key" --arg v "$value" '
+            . + {($k): (
+                if $v | test("^[0-9]+$") then ($v | tonumber)
+                elif $v == "true" or $v == "YES" or $v == "FULL" then true
+                elif $v == "false" or $v == "NO" or $v == "LOW" then false
+                else $v end)}
+        ' <<< "$json")
     done <<< "$block"
-    json+="}"
 
     echo "$json"
 }
@@ -320,11 +312,17 @@ run_codex() {
     local timeout_cmd=$(get_timeout_cmd)
     local timeout_secs=$((TIMEOUT_MINUTES * 60))
 
+    # Prompt goes via stdin ("-") to avoid ARG_MAX limits. The final message
+    # lands on stdout; progress/diagnostics on stderr go to a sibling log so
+    # they don't pollute the artifact. Read-only sandbox: reviewers must not edit.
+    local codex_log="${output_file%.md}.codex.log"
+    local codex_args=(exec --sandbox read-only --skip-git-repo-check -)
+
     local exit_code=0
     if [[ -n "$timeout_cmd" ]]; then
-        (cd "$working_dir" && $timeout_cmd ${timeout_secs}s codex -q --full-auto --prompt "$prompt") > "$output_file" 2>&1 || exit_code=$?
+        (cd "$working_dir" && echo "$prompt" | $timeout_cmd ${timeout_secs}s codex "${codex_args[@]}") > "$output_file" 2> "$codex_log" || exit_code=$?
     else
-        (cd "$working_dir" && codex -q --full-auto --prompt "$prompt") > "$output_file" 2>&1 || exit_code=$?
+        (cd "$working_dir" && echo "$prompt" | codex "${codex_args[@]}") > "$output_file" 2> "$codex_log" || exit_code=$?
     fi
 
     if [[ $exit_code -eq 0 ]]; then
@@ -336,6 +334,20 @@ run_codex() {
     fi
 
     return $exit_code
+}
+
+# Wait for background agent PIDs; fail if any agent failed or timed out.
+# A failed agent's output file holds error text, not a review, so callers
+# must stop rather than feed it into later phases.
+wait_for_agents() {
+    local failed=0 pid
+    for pid in "$@"; do
+        wait "$pid" || failed=1
+    done
+    if [[ $failed -ne 0 ]]; then
+        log_error "An agent failed or timed out - halting (see warnings above and artifacts/*.codex.log)"
+    fi
+    return $failed
 }
 
 # ============================================================================
@@ -368,8 +380,7 @@ $source_code
     run_codex "$full_prompt" "$codex_out" "$target_dir" &
     local codex_pid=$!
 
-    wait $claude_pid || true
-    wait $codex_pid || true
+    wait_for_agents $claude_pid $codex_pid || return 2
 
     # Parse results
     local claude_status=$(parse_status_block "$claude_out" "REVIEW_STATUS")
@@ -436,8 +447,7 @@ $(cat "$claude_review")
     run_codex "$codex_prompt" "$codex_out" &
     local codex_pid=$!
 
-    wait $claude_pid || true
-    wait $codex_pid || true
+    wait_for_agents $claude_pid $codex_pid || return 1
 
     local claude_status=$(parse_status_block "$claude_out" "CROSS_REVIEW_STATUS")
     local codex_status=$(parse_status_block "$codex_out" "CROSS_REVIEW_STATUS")
@@ -488,8 +498,7 @@ $(cat "$claude_on_codex")
     run_codex "$codex_prompt" "$codex_out" &
     local codex_pid=$!
 
-    wait $claude_pid || true
-    wait $codex_pid || true
+    wait_for_agents $claude_pid $codex_pid || return 1
 
     local claude_status=$(parse_status_block "$claude_out" "META_REVIEW_STATUS")
     local codex_status=$(parse_status_block "$codex_out" "META_REVIEW_STATUS")
@@ -547,7 +556,7 @@ Working directory: $target_dir
 
     local output_file="$ARTIFACTS_DIR/iter${iteration}_4_synthesis.md"
 
-    run_claude "$context" "$output_file" "$target_dir" "true"
+    run_claude "$context" "$output_file" "$target_dir" "true" || return 2
 
     local status=$(parse_status_block "$output_file" "SYNTHESIS_STATUS")
     local exit_signal=$(echo "$status" | jq -r '.exit_signal // false')
@@ -620,27 +629,43 @@ run_review_loop() {
         log_info "=========================================="
         echo ""
 
-        # Phase 1
-        if run_phase_1 "$target_dir" "$iteration"; then
+        # Phase 1 (0 = clean, 1 = continue, 2 = agent failure)
+        local rc=0
+        run_phase_1 "$target_dir" "$iteration" || rc=$?
+        if [[ $rc -eq 0 ]]; then
             log_success "Review complete - both agents report clean code"
             update_tracking "status" "clean"
             return 0
+        elif [[ $rc -eq 2 ]]; then
+            update_tracking "status" "agent_failed"
+            return 1
         fi
         echo ""
 
         # Phase 2
-        run_phase_2 "$iteration"
+        if ! run_phase_2 "$iteration"; then
+            update_tracking "status" "agent_failed"
+            return 1
+        fi
         echo ""
 
         # Phase 3
-        run_phase_3 "$iteration"
+        if ! run_phase_3 "$iteration"; then
+            update_tracking "status" "agent_failed"
+            return 1
+        fi
         echo ""
 
-        # Phase 4
-        if run_phase_4 "$target_dir" "$iteration"; then
+        # Phase 4 (0 = done, 1 = continue, 2 = agent failure)
+        rc=0
+        run_phase_4 "$target_dir" "$iteration" || rc=$?
+        if [[ $rc -eq 0 ]]; then
             log_success "Synthesis complete"
             update_tracking "status" "clean"
             return 0
+        elif [[ $rc -eq 2 ]]; then
+            update_tracking "status" "agent_failed"
+            return 1
         fi
         echo ""
 

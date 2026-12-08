@@ -133,7 +133,7 @@ Examples:
 
 1. **macOS compatibility**: Uses `gtimeout` from coreutils instead of `timeout`
 2. **No tests yet**: Should add bats tests following ralph's pattern
-3. **Codex CLI flags**: May need adjustment based on actual codex CLI behavior
+3. **Codex CLI flags**: Uses `codex exec --sandbox read-only --skip-git-repo-check -` (prompt on stdin), checked against codex 0.174.0; re-check after Codex CLI upgrades
 4. **Cost tracking**: Not implemented - each iteration is ~6 API calls
 
 ## Development Notes
