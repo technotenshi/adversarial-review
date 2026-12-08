@@ -565,11 +565,12 @@ Working directory: $target_dir
     add_to_history "$iteration" "phase_4" "claude" "$status"
 
     # Record for circuit breaker
-    local agents_agree=0
-    # Check if both agents found similar issues
-    local claude_meta=$(parse_status_block "$ARTIFACTS_DIR/iter${iteration}_3_claude_meta.md" "META_REVIEW_STATUS" 2>/dev/null || echo '{}')
-    local consensus=$(echo "$claude_meta" | jq -r '.consensus_reached // "NO"')
-    [[ "$consensus" == "YES" || "$consensus" == "true" ]] && agents_agree=1
+    # Consensus (see GLOSSARY.md): both reviewers' meta-reviews must say YES
+    local agents_agree=1 meta_agent consensus
+    for meta_agent in claude codex; do
+        consensus=$(parse_status_block "$ARTIFACTS_DIR/iter${iteration}_3_${meta_agent}_meta.md" "META_REVIEW_STATUS" 2>/dev/null | jq -r '.consensus_reached // false' 2>/dev/null || echo false)
+        [[ "$consensus" == "true" ]] || agents_agree=0
+    done
 
     local issues_hash=$(cat "$ARTIFACTS_DIR/iter${iteration}_1_claude_review.md" "$ARTIFACTS_DIR/iter${iteration}_1_codex_review.md" | shasum -a 256 | cut -d' ' -f1)
 
@@ -660,8 +661,8 @@ run_review_loop() {
         rc=0
         run_phase_4 "$target_dir" "$iteration" || rc=$?
         if [[ $rc -eq 0 ]]; then
-            log_success "Synthesis complete"
-            update_tracking "status" "clean"
+            log_success "Synthesis complete - fixes applied (not re-reviewed)"
+            update_tracking "status" "fixed"
             return 0
         elif [[ $rc -eq 2 ]]; then
             update_tracking "status" "agent_failed"

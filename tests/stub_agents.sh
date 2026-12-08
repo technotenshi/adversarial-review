@@ -38,7 +38,8 @@ if [[ "$in" == *"Phase 4: Synthesis"* ]]; then
     [[ "${STUB_PHASE4_FAIL:-0}" == 1 ]] && exit 1
     printf -- '---SYNTHESIS_STATUS---\nFILES_MODIFIED: 1\nEXIT_SIGNAL: true\nSUMMARY: done\n---END_SYNTHESIS_STATUS---\n'
 elif [[ "$in" == *"Phase 3: Meta-Review"* ]]; then
-    printf -- '---META_REVIEW_STATUS---\nCONSENSUS_REACHED: YES\nSUMMARY: ok\n---END_META_REVIEW_STATUS---\n'
+    if [[ "$name" == codex ]]; then verdict=${STUB_CODEX_CONSENSUS:-YES}; else verdict=${STUB_CLAUDE_CONSENSUS:-YES}; fi
+    printf -- '---META_REVIEW_STATUS---\nCONSENSUS_REACHED: %s\nSUMMARY: ok\n---END_META_REVIEW_STATUS---\n' "$verdict"
 elif [[ "$in" == *"Phase 2: Cross-Review"* ]]; then
     printf -- '---CROSS_REVIEW_STATUS---\nAGREEMENT_LEVEL: FULL\nSUMMARY: ok\n---END_CROSS_REVIEW_STATUS---\n'
 elif [[ "${STUB_CLEAN:-0}" == 1 ]]; then
@@ -70,7 +71,7 @@ run_scenario() {
 # --- Scenario 1: full four-phase run ---------------------------------------
 run_scenario full STUB_CLEAN=0
 check "full run: exit 0"                     test "$RC" -eq 0
-check "full run: status clean"               test "$STATUS" = clean
+check "full run: status fixed (synthesis done)"  test "$STATUS" = fixed
 check "full run: all phase artifacts exist"  test -f artifacts/iter1_1_claude_review.md -a -f artifacts/iter1_2_codex_on_claude.md -a -f artifacts/iter1_3_claude_meta.md -a -f artifacts/iter1_4_synthesis.md
 check "parser: quoted summary is valid JSON" jq -e '.history[0].result | fromjson | .summary == "Found a \"quoted\" bug: with colon"' tracking.json
 check "parser: counts are numbers"           jq -e '.history[0].result | fromjson | .issues_found == 2' tracking.json
@@ -81,6 +82,19 @@ check "codex: stderr kept out of artifact"   bash -c '! grep -q "stub diagnostic
 # --- Scenario 2: both agents clean in phase 1 -------------------------------
 run_scenario clean STUB_CLEAN=1
 check "clean run: status clean, no phase 2"  bash -c '[[ "$STATUS" == clean && ! -f artifacts/iter1_2_claude_on_codex.md ]]'
+
+# --- Consensus: both reviewers' meta-reviews must say YES ------------------
+run_scenario bothyes STUB_CLEAN=0
+check "consensus: both YES -> disagreement 0"  bash -c '[[ "$(jq -r .consecutive_disagreement .circuit_breaker.json)" == 0 ]]'
+
+run_scenario codexno STUB_CODEX_CONSENSUS=NO
+check "consensus: Codex NO -> counted as disagreement" bash -c '[[ "$(jq -r .consecutive_disagreement .circuit_breaker.json)" == 1 ]]'
+
+run_scenario claudeno STUB_CLAUDE_CONSENSUS=NO
+check "consensus: Claude NO -> counted as disagreement" bash -c '[[ "$(jq -r .consecutive_disagreement .circuit_breaker.json)" == 1 ]]'
+
+run_scenario partial STUB_CODEX_CONSENSUS=PARTIAL
+check "consensus: PARTIAL is not consensus"    bash -c '[[ "$(jq -r .consecutive_disagreement .circuit_breaker.json)" == 1 ]]'
 
 # --- Scenarios 3-5: agent failures halt the loop ----------------------------
 run_scenario codexfail STUB_CODEX_FAIL=1
