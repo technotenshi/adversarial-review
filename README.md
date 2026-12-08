@@ -8,10 +8,10 @@ Based on patterns from [asimov-ralph](https://github.com/frankbria/ralph-claude-
 
 Two AI agents (Claude and GPT Codex) independently review code, then critique each other's findings through multiple rounds of debate. This adversarial process helps:
 
-- **Find more issues**: Different models catch different problems
+- **Find more**: Different models catch different problems
 - **Eliminate false positives**: Cross-validation filters out incorrect findings
 - **Build consensus**: Disagreements are resolved through structured debate
-- **Improve confidence**: Issues both agents agree on are high-confidence fixes
+- **Improve confidence**: Findings both agents agree on are high-confidence fixes
 
 ## The 4-Phase Loop
 
@@ -34,7 +34,7 @@ Two AI agents (Claude and GPT Codex) independently review code, then critique ea
 ├─────────────────────────────────────────────────────────────┤
 │  Phase 4: Synthesis                                         │
 │    Claude reviews all debate artifacts                      │
-│    Decides which issues are valid                           │
+│    Decides which findings are valid                         │
 │    Implements fixes with high/medium confidence             │
 └─────────────────────────────────────────────────────────────┘
                             │
@@ -58,6 +58,8 @@ cd adversarial-review
 # Dry run (see what would happen)
 ./adversarial_review.sh --dry-run ../my-project
 ```
+
+Phase 4 lets Claude edit the target project with permissions skipped, so run it on a project under version control. Codex runs read-only.
 
 ## Requirements
 
@@ -84,11 +86,24 @@ OPTIONS:
     --dry-run               Show what would happen without executing
 ```
 
+## Tests
+
+```bash
+./tests/stub_agents.sh   # offline, stubbed claude/codex; needs bash + jq
+```
+
+The stubs cover loop control, agent-failure halting, consensus and status parsing. They do not exercise the real Claude or Codex CLIs.
+
 ## Project Structure
 
 ```
 adversarial-review/
 ├── adversarial_review.sh    # Main script
+├── AGENTS.md                # Instructions for coding agents (CLAUDE.md imports it)
+├── GLOSSARY.md              # Domain terms
+├── docs/agents/             # Issue tracker, triage labels, domain doc rules
+├── tests/
+│   └── stub_agents.sh       # Offline tests with stubbed agents
 ├── lib/
 │   ├── date_utils.sh        # Cross-platform date utilities
 │   ├── circuit_breaker.sh   # Prevents runaway loops
@@ -99,7 +114,7 @@ adversarial-review/
 │   ├── meta_review.md       # Phase 3: Meta-review prompt
 │   └── synthesis.md         # Phase 4: Synthesis prompt
 ├── artifacts/               # Agent outputs per iteration
-├── logs/                    # Execution logs
+├── logs/                    # Created at run time; currently unused
 └── tracking.json            # State tracking
 ```
 
@@ -108,8 +123,8 @@ adversarial-review/
 Prevents runaway loops by detecting:
 
 - **No progress**: 3 iterations with no fixes made
-- **Persistent disagreement**: 5+ iterations where agents can't agree
-- **Same issues**: 3+ iterations finding the same unfixable issues
+- **Persistent disagreement**: 5+ iterations without consensus (both meta-reviews must say `YES`)
+- **Same findings**: 3+ iterations finding the same unfixable findings
 
 ```bash
 # Check circuit breaker status
@@ -119,6 +134,8 @@ Prevents runaway loops by detecting:
 ./adversarial_review.sh --reset-circuit
 ```
 
+Thresholds can be overridden with `CB_NO_PROGRESS_THRESHOLD`, `CB_DISAGREEMENT_THRESHOLD` and `CB_SAME_ISSUES_THRESHOLD`.
+
 ## Customization
 
 ### Custom Review Prompts
@@ -127,6 +144,8 @@ Prevents runaway loops by detecting:
 # Use your own review criteria
 ./adversarial_review.sh -p my_review_prompt.md ../project
 ```
+
+`-p` copies your file over `prompts/initial_review.md`, so check `git status` afterwards.
 
 ### Environment Variables
 
@@ -159,10 +178,11 @@ SUMMARY: Found critical type mixing bug
 ### Exit Conditions
 
 The loop exits when:
-1. **Both agents report NO_ISSUES** in Phase 1
-2. **Synthesis completes** with EXIT_SIGNAL: true
-3. **Max iterations reached**
-4. **Circuit breaker opens** (stagnation detected)
+1. **Both agents report NO_ISSUES** in Phase 1 (status `clean`)
+2. **Synthesis completes** with EXIT_SIGNAL: true (status `fixed`; the fixes are not re-reviewed)
+3. **An agent fails or times out** (status `agent_failed`)
+4. **Max iterations reached** (status `max_iterations`)
+5. **Circuit breaker opens** (status `circuit_open`; stagnation detected)
 
 ### Artifacts
 
@@ -190,13 +210,13 @@ Key findings from research:
 
 ## Cost Considerations
 
-Each iteration makes 6 API calls (3 parallel pairs):
+Each iteration makes up to 7 API calls (3 parallel pairs plus one):
 - Phase 1: 2 calls (Claude + Codex)
 - Phase 2: 2 calls (Claude + Codex)
 - Phase 3: 2 calls (Claude + Codex)
 - Phase 4: 1 call (Claude only)
 
-With 3 iterations max, worst case is ~21 API calls per review.
+With the default 3 iterations, worst case is 21 API calls per review.
 
 ## Contributing
 

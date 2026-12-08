@@ -7,7 +7,7 @@ Adversarial Review is a bash tool (no build step) where Claude and GPT Codex ind
 ## Commands
 
 ```bash
-./adversarial_review.sh ../my-project                 # Real run (spends API calls, ~6 per iteration)
+./adversarial_review.sh ../my-project                 # Real run (spends API calls, up to 7 per iteration)
 ./adversarial_review.sh -m 5 -v -t 15 ../my-project   # 5 iters, verbose, 15m per-agent timeout
 ./adversarial_review.sh --dry-run ../my-project       # No agent calls
 ./adversarial_review.sh --status | --circuit-status   # Inspect state
