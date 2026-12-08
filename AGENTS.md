@@ -4,9 +4,23 @@ This file provides guidance to coding agents (Claude Code, Codex, and others) wh
 
 Adversarial Review is a bash tool (no build step) where Claude and GPT Codex independently review a target project, cross-review each other's findings, debate via meta-review, then Claude synthesizes and implements fixes. Based on [asimov-ralph](https://github.com/frankbria/ralph-claude-code). Status: prototype; a real Claude + Codex end-to-end run has not been verified.
 
+## Branch rules
+
+No commits and no pushes to `main` or `master`, by anyone. Every change goes on a branch and lands through a pull request (decision: `docs/adr/0001-no-direct-changes-to-main.md`).
+
+- Run `./scripts/install-hooks.sh` once per clone. It enables the tracked hooks in `.githooks/` (pre-commit, pre-merge-commit, pre-push) and disables pushes to the `upstream` remote.
+- Hooks refuse commits and merge commits while on main or master, and refuse any push that updates or deletes them, including `git push origin feature:main`. pre-commit also runs gitleaks on staged changes; pre-push runs `scripts/check.sh`.
+- A GitHub ruleset enforces the same rule on the server: pull request required, conversations resolved, linear history, no force push, no deletion, no bypass. CI (`check` job) must pass.
+- Agents never use `--no-verify`, edit or disable the hooks, or change the ruleset or other repo settings unless the owner asks. The owner merges pull requests; agents do not.
+- Keeping local main current is allowed only as `git pull --ff-only`.
+- Check `git branch --show-current` before committing; if it prints main, create a branch first.
+- Report security issues through `SECURITY.md`, not a public Issue.
+
 ## Commands
 
 ```bash
+./scripts/install-hooks.sh                            # Once per clone: enable hooks, disable upstream pushes
+./scripts/check.sh                                    # bash -n plus stub tests (same as pre-push and CI)
 ./adversarial_review.sh ../my-project                 # Real run (spends API calls, up to 7 per iteration)
 ./adversarial_review.sh -m 5 -v -t 15 ../my-project   # 5 iters, verbose, 15m per-agent timeout
 ./adversarial_review.sh --dry-run ../my-project       # No agent calls
@@ -58,7 +72,7 @@ State lives in the tool's own directory (not the target), is gitignored, and is 
 - Scripts use `set -euo pipefail`, 4-space indent, `local` variables, `log_info`/`log_error` style helpers, and `export -f` for functions in `lib/`.
 - Codex runs as `codex exec --sandbox read-only --skip-git-repo-check -` with the prompt on stdin (checked against codex 0.174.0; re-check after upgrades). Only Phase 4 Claude may edit the target.
 - Build JSON with `jq --arg`, never string concatenation (quotes in agent output broke it).
-- Commits: short imperative subject (`Fix ...`, `Add ...`); changes go on a branch and PR.
+- Commits: short imperative subject (`Fix ...`, `Add ...`); changes go on a branch and PR, never on main (see Branch rules).
 
 ## Pitfalls
 

@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Refuse merge commits on main or master.
+set -euo pipefail
+
+HOOKS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+"$HOOKS_DIR/guard.sh" branch
