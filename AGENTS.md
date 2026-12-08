@@ -23,8 +23,8 @@ Adversarial Review is a bash tool (no build step) where Claude and GPT Codex ind
 ./adversarial_review.sh --status | --circuit-status   # Inspect state
 ./adversarial_review.sh --reset | --reset-circuit     # Clear state
 ./tests/stub_agents.sh                                # Offline tests, stubbed claude/codex; needs bash + jq
-bash -n adversarial_review.sh lib/*.sh tests/*.sh     # Syntax check
-shellcheck -S warning adversarial_review.sh lib/*.sh tests/*.sh   # Lint; existing SC2155 warnings in the main script and lib/
+bash -n adversarial_review.sh lib/*.sh tests/*.sh scripts/*.sh .githooks/*     # Syntax check (same files as scripts/check.sh)
+shellcheck -S warning adversarial_review.sh lib/*.sh tests/*.sh scripts/*.sh .githooks/*   # Lint; SC2155 is disabled in .shellcheckrc
 ```
 
 Dependencies: `claude` (`npm install -g @anthropic-ai/claude-code`), `codex` (`npm install -g @openai/codex`), `jq`, and `gtimeout` from coreutils on macOS (`timeout` on Linux). The script's install hints say `brew`; use your own package manager. Without a timeout command it warns and runs agents unbounded.
