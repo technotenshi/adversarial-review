@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Refuse commits on main or master, then scan staged changes for secrets.
+set -euo pipefail
+
+HOOKS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+"$HOOKS_DIR/guard.sh" branch
+
+if command -v gitleaks >/dev/null 2>&1; then
+    gitleaks git --pre-commit --staged --redact --no-banner
+else
+    echo "WARNING: gitleaks not found; skipping the staged secrets scan." >&2
+fi

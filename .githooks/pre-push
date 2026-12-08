@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Refuse pushes that update or delete main or master, then run the shared checks.
+# The guard must read stdin (the ref list) before anything else does.
+set -euo pipefail
+
+HOOKS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$HOOKS_DIR/.." && pwd)"
+
+"$HOOKS_DIR/guard.sh" push
+
+"$REPO_ROOT/scripts/check.sh"
