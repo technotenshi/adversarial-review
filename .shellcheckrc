@@ -1,0 +1,4 @@
+# SC2155 (declare and assign separately) is off on purpose. Splitting `local x=$(cmd)`
+# makes a failing cmd abort the script under `set -e`, so each site needs a behavior
+# review, not a mechanical rewrite.
+disable=SC2155

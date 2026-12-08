@@ -734,7 +734,7 @@ show_status() {
 
 reset_all() {
     log_info "Resetting all state..."
-    rm -rf "$ARTIFACTS_DIR"/* "$TRACKING_FILE"
+    rm -rf "${ARTIFACTS_DIR:?}"/* "$TRACKING_FILE"
     rm -f "$AR_DIR/.circuit_breaker.json" "$AR_DIR/.circuit_breaker_history.json"
     rm -f "$AR_DIR/.response_analysis.json"
     mkdir -p "$ARTIFACTS_DIR" "$LOGS_DIR"
