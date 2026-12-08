@@ -132,7 +132,7 @@ Examples:
 ## Known Issues / TODOs
 
 1. **macOS compatibility**: Uses `gtimeout` from coreutils instead of `timeout`
-2. **No tests yet**: Should add bats tests following ralph's pattern
+2. **Limited tests**: `./tests/stub_agents.sh` runs offline with stubbed claude/codex (loop, failure halting, parser). No real-CLI or bats tests yet
 3. **Codex CLI flags**: Uses `codex exec --sandbox read-only --skip-git-repo-check -` (prompt on stdin), checked against codex 0.174.0; re-check after Codex CLI upgrades
 4. **Cost tracking**: Not implemented - each iteration is ~6 API calls
 
