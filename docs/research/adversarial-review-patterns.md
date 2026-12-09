@@ -4,7 +4,7 @@ Make review advisory and read only by default. Keep the two independent first pa
 
 ## Sources and what transfers
 
-All seven supplied URLs returned HTTP 200 and served readable content. The two D3 links are revisions of one paper, not independent evidence. The vendor articles are primary accounts of their own workflows, not independent estimates of what will happen in this repository.
+All seven supplied URLs returned HTTP 200 and served readable content. The D3 sources include two supplied URLs (the arXiv abstract and v1 HTML) and one additional citation (v4 HTML). They cover two revisions of the same paper, not independent studies. The vendor articles are primary accounts of their own workflows, not independent estimates of what will happen in this repository.
 
 **Heym.** [Adversarial Review: What It Means and How to Run It](https://heym.run/blog/ai-code-review) describes a primary reviewer, a challenger on another model, and an orchestrator that arbitrates structured Findings. In Heym's example, the challenger rejected or downgraded several comments while retaining a blocker. Heym reports about three minutes and roughly 200,000 prompt tokens for that run. The useful ideas are to give the challenger the actual diff, require evidence for disputes, and record verdicts against stable Finding IDs. One vendor walkthrough without a matched baseline cannot establish a precision, recall, or cost advantage.
 
